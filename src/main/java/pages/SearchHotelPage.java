@@ -1,5 +1,8 @@
 package pages;
 
+import config.ConfigReader;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.openqa.selenium.*;
 import org.openqa.selenium.support.FindBy;
 import org.openqa.selenium.support.PageFactory;
@@ -10,12 +13,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 
-public class SearchHotelPage extends basePage {
+public class SearchHotelPage extends BasePage {
 
-    public SearchHotelPage(WebDriver driver) {
-        super(driver);
-        PageFactory.initElements(driver, this);
-    }
+    private static final Logger logger = LogManager.getLogger(SearchHotelPage.class);
+
+    // Locators
+    private static final By POPUP_DISMISS_BUTTONS = By.xpath("//button[contains(@aria-label,'Dismiss') or contains(@aria-label,'Close') or contains(@aria-label,'close') or contains(@class,'modal-close') or contains(@class,'close')]");
+    private static final By DESTINATION_SUGGESTIONS = By.xpath("//ul[@role='group']//li");
+    private static final By CALENDAR_DATES = By.xpath("//*[@data-date]");
+    private static final By MONTH_HEADERS = By.xpath("//h3");
+    private static final By NEXT_MONTH_BUTTON = By.xpath("//button[@aria-label='Next month']");
+    private static final By BODY_TAG = By.tagName("body");
 
     @FindBy(name = "ss")
     WebElement destinationInput;
@@ -26,49 +34,94 @@ public class SearchHotelPage extends basePage {
     @FindBy(xpath = "//button[@type='submit']")
     WebElement searchButton;
 
+    public SearchHotelPage(WebDriver driver) {
+        super(driver);
+        PageFactory.initElements(driver, this);
+    }
+
     public void openBooking() {
-        driver.get("https://www.booking.com/");
+        String baseUrl = ConfigReader.get("base.url");
+        logger.info("Opening Booking.com: {}", baseUrl);
+        driver.get(baseUrl);
+        
+        // Wait for page to fully load
+        wait.until(ExpectedConditions.presenceOfElementLocated(BODY_TAG));
+        logger.debug("Page loaded, attempting to close popups");
+        
         closeInitialPopups();
     }
 
     private void closeInitialPopups() {
+        logger.debug("Attempting to close initial popups");
         try {
-            List<WebElement> buttons = driver.findElements(
-                    By.xpath("//button[contains(@aria-label,'Dismiss') or contains(@aria-label,'Close')]")
-            );
+            // Try to find and dismiss popup buttons with a short timeout
+            List<WebElement> buttons = driver.findElements(POPUP_DISMISS_BUTTONS);
+            logger.debug("Found {} potential popup dismiss buttons", buttons.size());
+            
             for (WebElement button : buttons) {
                 try {
                     if (button.isDisplayed()) {
+                        logger.debug("Dismissing popup with JavaScript click");
                         js.executeScript("arguments[0].click();", button);
+                        
+                        // Wait for the button to become stale (popup removed from DOM)
+                        try {
+                            wait.until(ExpectedConditions.stalenessOf(button));
+                            logger.info("Popup dismissed successfully");
+                        } catch (Exception e) {
+                            logger.debug("Popup may still be present or already removed");
+                        }
                         break;
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    logger.debug("Could not dismiss popup button: {}", e.getMessage());
                 }
             }
-        } catch (Exception ignored) {
+            
+            if (buttons.isEmpty()) {
+                logger.debug("No popups found to dismiss");
+            }
+        } catch (Exception e) {
+            logger.debug("No popups to close or error occurred: {}", e.getMessage());
         }
     }
 
-    public void searchForHotel(String location, String checkInDate, String checkOutDate) {
+    public HotelSearchResultsPage searchForHotel(String location, String checkInDate, String checkOutDate) {
+        logger.info("Searching for hotel - Location: {}, Check-in: {}, Check-out: {}", location, checkInDate, checkOutDate);
+        
+        // Dismiss any popups that may have appeared after page load
+        closeInitialPopups();
+        
         enterDestination(location);
         openCalendar();
         selectDate(checkInDate);
         selectDate(checkOutDate);
         click(searchButton);
+        logger.info("Search submitted, navigating to results page");
+        return new HotelSearchResultsPage(driver);
     }
 
     private void enterDestination(String location) {
+        logger.debug("Entering destination: {}", location);
         wait.until(ExpectedConditions.elementToBeClickable(destinationInput));
-        destinationInput.click();
+        
+        // Click with fallback to JavaScript if intercepted
+        try {
+            destinationInput.click();
+            logger.debug("Destination input clicked successfully");
+        } catch (Exception e) {
+            logger.warn("Standard click intercepted, using JavaScript executor");
+            js.executeScript("arguments[0].click();", destinationInput);
+        }
+        
         destinationInput.clear();
         destinationInput.sendKeys(Keys.CONTROL + "a");
         destinationInput.sendKeys(Keys.DELETE);
         destinationInput.sendKeys(location);
 
-        By suggestions = By.xpath("//ul[@role='group']//li");
-        wait.until(ExpectedConditions.visibilityOfElementLocated(suggestions));
+        wait.until(ExpectedConditions.visibilityOfElementLocated(DESTINATION_SUGGESTIONS));
 
-        List<WebElement> allOptions = driver.findElements(suggestions);
+        List<WebElement> allOptions = driver.findElements(DESTINATION_SUGGESTIONS);
         boolean alexFound = false;
 
         for (WebElement option : allOptions) {
@@ -95,9 +148,7 @@ public class SearchHotelPage extends basePage {
             js.executeScript("arguments[0].click();", dateBox);
         }
 
-        wait.until(ExpectedConditions.visibilityOfElementLocated(
-                By.xpath("//*[@data-date]")
-        ));
+        wait.until(ExpectedConditions.visibilityOfElementLocated(CALENDAR_DATES));
     }
 
     private void selectDate(String dateValue) {
@@ -105,7 +156,7 @@ public class SearchHotelPage extends basePage {
         String targetMonthYear = targetDate.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH));
 
         while (true) {
-            List<WebElement> headers = driver.findElements(By.xpath("//h3"));
+            List<WebElement> headers = driver.findElements(MONTH_HEADERS);
 
             boolean foundMonth = false;
             for (WebElement h : headers) {
@@ -119,9 +170,7 @@ public class SearchHotelPage extends basePage {
                 break;
             }
 
-            WebElement nextBtn = wait.until(ExpectedConditions.elementToBeClickable(
-                    By.xpath("//button[@aria-label='Next month']")
-            ));
+            WebElement nextBtn = wait.until(ExpectedConditions.elementToBeClickable(NEXT_MONTH_BUTTON));
             js.executeScript("arguments[0].click();", nextBtn);
         }
 
@@ -132,7 +181,7 @@ public class SearchHotelPage extends basePage {
     }
 
     public void openTolipHotelAlexandria() {
-        wait.until(ExpectedConditions.presenceOfElementLocated(By.tagName("body")));
+        wait.until(ExpectedConditions.presenceOfElementLocated(BODY_TAG));
 
         if (clickHotelIfFound()) {
             return;

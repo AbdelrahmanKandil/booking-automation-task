@@ -1,34 +1,31 @@
 package tests;
 
-import io.github.bonigarcia.wdm.WebDriverManager;
+import config.DriverFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.chrome.ChromeOptions;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 
-import java.time.Duration;
-
 public class BaseTest {
 
-    protected WebDriver driver;
+    protected static final Logger logger = LogManager.getLogger(BaseTest.class);
 
     @BeforeClass
     public void setUp() {
-        WebDriverManager.chromedriver().setup();
-
-        ChromeOptions options = new ChromeOptions();
-        options.addArguments("--start-maximized");
-
-        driver = new ChromeDriver(options);
-        driver.manage().timeouts().implicitlyWait(Duration.ofSeconds(10));
-        driver.manage().window().maximize();
+        logger.info("Setting up test - Initializing WebDriver from DriverFactory");
+        DriverFactory.getDriver();
+        logger.info("WebDriver initialized successfully");
     }
 
     @AfterClass
     public void tearDown() {
-        if (driver != null) {
-            driver.quit();
-        }
+        logger.info("Tearing down test - Quitting WebDriver");
+        DriverFactory.quitDriver();
+        logger.info("WebDriver quit successfully");
+    }
+
+    protected WebDriver getDriver() {
+        return DriverFactory.getDriver();
     }
 }

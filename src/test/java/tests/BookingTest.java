@@ -1,19 +1,20 @@
 package tests;
 
-import org.testng.Assert;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import org.testng.asserts.SoftAssert;
 import pages.HotelDetailsPage;
+import pages.HotelSearchResultsPage;
 import pages.SearchHotelPage;
 import utils.ExcelUtils;
 
 import java.io.IOException;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 
 public class BookingTest extends BaseTest {
+
+    private static final Logger logger = LogManager.getLogger(BookingTest.class);
 
     @DataProvider(name = "bookingData")
     public Object[][] bookingData() throws IOException {
@@ -28,27 +29,37 @@ public class BookingTest extends BaseTest {
                                 String hotelName,
                                 String expectedCheckInText,
                                 String expectedCheckOutText) {
+        logger.info("Test started - Location: {}, Hotel: {}", location, hotelName);
         SoftAssert softAssert = new SoftAssert();
-        SearchHotelPage searchHotelPage = new SearchHotelPage(driver);
-        HotelDetailsPage hotelDetailsPage = new HotelDetailsPage(driver);
 
+        // Page Object flow using refactored pages
+        SearchHotelPage searchHotelPage = new SearchHotelPage(getDriver());
         searchHotelPage.openBooking();
-        searchHotelPage.searchForHotel(location, checkInDate, checkOutDate);
-        searchHotelPage.openTolipHotelAlexandria();
 
-        String actualCheckIn = hotelDetailsPage.getCheckInFromURL();
-        String actualCheckOut = hotelDetailsPage.getCheckOutFromURL();
+        logger.info("Searching for hotels in: {}", location);
+        HotelSearchResultsPage resultsPage = searchHotelPage.searchForHotel(location, checkInDate, checkOutDate);
 
-        softAssert.assertTrue(actualCheckIn.contains("2026-10-01"),
-                "Wrong check-in date: " + actualCheckIn);
+        logger.info("Selecting hotel: {}", hotelName);
+        HotelDetailsPage detailsPage = resultsPage.selectHotel(hotelName);
 
-        softAssert.assertTrue(actualCheckOut.contains("2026-10-14"),
-                "Wrong check-out date: " + actualCheckOut);
+        // Verify dates using DataProvider parameters
+        logger.info("Verifying booking details");
+        String actualCheckIn = detailsPage.getCheckInFromURL();
+        String actualCheckOut = detailsPage.getCheckOutFromURL();
 
-        hotelDetailsPage.selectRoomAndReserve();
+        softAssert.assertTrue(actualCheckIn.contains(expectedCheckInText),
+                "Check-in date mismatch. Expected: " + expectedCheckInText + ", Actual: " + actualCheckIn);
 
-        String actualHotelName = hotelDetailsPage.getReservationHotelName();
+        softAssert.assertTrue(actualCheckOut.contains(expectedCheckOutText),
+                "Check-out date mismatch. Expected: " + expectedCheckOutText + ", Actual: " + actualCheckOut);
+
+        detailsPage.selectRoomAndReserve();
+
+        String actualHotelName = detailsPage.getReservationHotelName();
         softAssert.assertTrue(actualHotelName.toLowerCase().contains(hotelName.toLowerCase()),
-                "Hotel name is not shown correctly on reservation page. Actual: " + actualHotelName);
+                "Hotel name mismatch. Expected: " + hotelName + ", Actual: " + actualHotelName);
+
+        softAssert.assertAll();
+        logger.info("Test completed successfully");
     }
 }

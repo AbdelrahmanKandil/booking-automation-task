@@ -36,3 +36,18 @@ build/
 
 ### Mac OS ###
 .DS_Store
+*.specific/
+
+### Automation Framework ###
+logs/
+allure-results/
+.allure/
+target/site/allure-maven-plugin/
+target/screenshots/
+
+### Spec Kit ###
+.specify/
+specs/
+
+### GitHub ###
+.github/
